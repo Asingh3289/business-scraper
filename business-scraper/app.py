@@ -1,6 +1,9 @@
 
 import os
 import streamlit as st
+import pandas as pd
+
+from scraper import search_businesses
 
 from dotenv import load_dotenv
 from apify_client import ApifyClient
