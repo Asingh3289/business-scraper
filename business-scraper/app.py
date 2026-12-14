@@ -1,9 +1,10 @@
 
+import os
 import streamlit as st
-import pandas as pd
 
-from scraper import search_businesses
-
+from dotenv import load_dotenv
+from apify_client import ApifyClient
+from data_processor import clean_business_data, filter_businesses
 
 # ==================================================
 # 1. PAGE CONFIGURATION
