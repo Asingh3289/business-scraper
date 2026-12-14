@@ -584,6 +584,7 @@ total_count = len(businesses)
 website_count = (
     businesses["Website"]
     .fillna("")
+    .astype(str)
     .str.strip()
     .ne("")
     .sum()
@@ -592,10 +593,12 @@ website_count = (
 phone_count = (
     businesses["Phone Number"]
     .fillna("")
+    .astype(str)
     .str.strip()
     .ne("")
     .sum()
 )
+
 
 heading_col, count_col = st.columns([5, 0.4])
 
