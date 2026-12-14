@@ -1,4 +1,4 @@
-
+import streamlit as st
 import os
 from dotenv import load_dotenv
 from apify_client import ApifyClient
@@ -9,7 +9,10 @@ from data_processor import clean_business_data, filter_businesses
 # Load environment variables
 load_dotenv()
 
-APIFY_API_TOKEN = os.getenv("APIFY_API_TOKEN")
+APIFY_API_TOKEN = (
+    os.getenv("APIFY_API_TOKEN")
+    or st.secrets.get("APIFY_API_TOKEN", None)
+)
 
 ACTOR_ID = "compass/crawler-google-places"
 
