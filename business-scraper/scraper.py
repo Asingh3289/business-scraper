@@ -1,13 +1,44 @@
+
 import os
+import json
+import logging
+import traceback
+
 import streamlit as st
 
 from dotenv import load_dotenv
 from apify_client import ApifyClient
+from data_processor import clean_business_data, filter_businesses
 
-# Load local environment variables
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    force=True
+)
+
+logger = logging.getLogger("BusinessScraper")
+
 load_dotenv()
 
-# Read API token from local environment or Streamlit Cloud
+ACTOR_ID = "compass/crawler-google-places"
+
+
+def debug_log(message, data=None):
+    """Print structured debugging information in Streamlit Cloud logs."""
+
+    logger.info("========== %s ==========", message)
+
+    if data is not None:
+        if isinstance(data, (dict, list)):
+            logger.info(
+                "%s",
+                json.dumps(data, indent=2, default=str)
+            )
+        else:
+            logger.info("%s", data)
+
+
 def get_api_token():
     token = os.getenv("APIFY_API_TOKEN")
 
@@ -18,8 +49,6 @@ def get_api_token():
             token = None
 
     return token
-
-ACTOR_ID = "compass/crawler-google-places"
 
 
 def get_apify_client():
@@ -38,15 +67,19 @@ def search_businesses(
     website_required=False,
     phone_required=False
 ):
-    """
-    Search for businesses using the Apify Google Maps Scraper.
-
-    Returns a list of cleaned business dictionaries.
-    """
 
     try:
+        debug_log("SEARCH INPUT", {
+            "keyword": keyword,
+            "location": location,
+            "max_results": max_results,
+            "website_required": website_required,
+            "phone_required": phone_required
+        })
+
         client = get_apify_client()
 
+        # Input sent to Apify
         actor_input = {
             "searchStringsArray": [keyword],
             "locationQuery": location,
@@ -58,33 +91,59 @@ def search_businesses(
             "maxImages": 0
         }
 
-        print("\nStarting Apify search...")
-        print("Keyword:", keyword)
-        print("Location:", location)
-        print("Maximum results:", max_results)
+        debug_log("APIFY ACTOR INPUT", actor_input)
 
-        # Execute Google Maps Scraper
+        # Execute Actor
+        debug_log("STARTING APIFY ACTOR")
+
         run = client.actor(ACTOR_ID).call(
             run_input=actor_input,
             logger=None
         )
 
         if not run:
-            print("Actor execution failed.")
-            return []
+            raise RuntimeError("Apify Actor returned no run information.")
 
-        print("Actor status:", run.get("status"))
+        debug_log("ACTOR RESPONSE", {
+            "status": run.status,
+            "run_id": run.id,
+            "dataset_id": run.default_dataset_id
+        })
 
-        dataset_id = run.get("defaultDatasetId")
+        if run.status != "SUCCEEDED":
+            raise RuntimeError(
+                f"Apify Actor did not succeed. Status: {run.status}"
+            )
+
+        dataset_id = run.default_dataset_id
 
         if not dataset_id:
-            print("No dataset returned.")
-            return []
+            raise RuntimeError("Apify did not return a dataset ID.")
 
-        # Retrieve business records
-        results = client.dataset(dataset_id).list_items().items
+        # Retrieve API output
+        debug_log("FETCHING DATASET", dataset_id)
 
-        # Convert Apify results into application format
+        dataset = client.dataset(dataset_id).list_items()
+
+        results = dataset.items
+
+        debug_log("DATASET RESPONSE SUMMARY", {
+            "dataset_id": dataset_id,
+            "records_received": len(results)
+        })
+
+        # Display a sample of the raw API response
+        debug_log(
+            "RAW APIFY RESPONSE - FIRST 2 RECORDS",
+            results[:2]
+        )
+
+        if not results:
+            raise RuntimeError(
+                "Apify completed successfully, but the dataset is empty."
+            )
+
+        # Convert API response
         businesses = []
 
         for item in results:
@@ -104,26 +163,49 @@ def search_businesses(
 
             businesses.append(business)
 
-        print("Raw businesses retrieved:", len(businesses))
+        debug_log(
+            "CONVERTED BUSINESS DATA - FIRST 2 RECORDS",
+            businesses[:2]
+        )
 
-        # Clean and validate business records
+        # Clean data
         cleaned_data = clean_business_data(businesses)
 
-        # Apply user-selected filters
+        debug_log("CLEANING SUMMARY", {
+            "before_cleaning": len(businesses),
+            "after_cleaning": len(cleaned_data)
+        })
+
+        # Apply filters
         filtered_data = filter_businesses(
             cleaned_data,
             phone_required=phone_required,
             website_required=website_required
         )
 
-        # Limit the final results
+        debug_log("FILTER SUMMARY", {
+            "before_filtering": len(cleaned_data),
+            "after_filtering": len(filtered_data)
+        })
+
+        # Apply maximum result limit
         filtered_data = filtered_data.head(max_results)
 
-        print("Cleaned businesses:", len(cleaned_data))
-        print("Final businesses:", len(filtered_data))
+        final_results = filtered_data.to_dict(orient="records")
 
-        return filtered_data.to_dict(orient="records")
+        debug_log("FINAL API OUTPUT", {
+            "final_count": len(final_results),
+            "sample": final_results[:2]
+        })
+
+        logger.info("========== SEARCH COMPLETED ==========")
+
+        return final_results
 
     except Exception as error:
-        print("Business search error:", error)
-        return []
+
+        logger.error("========== SEARCH FAILED ==========")
+        logger.error("Error: %s", repr(error))
+        logger.error(traceback.format_exc())
+
+        raise
