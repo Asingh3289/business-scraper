@@ -13,8 +13,8 @@ def get_api_token():
 
     if not token:
         try:
-            token = st.secrets.get("APIFY_API_TOKEN")
-        except Exception:
+            token = st.secrets["APIFY_API_TOKEN"]
+        except (KeyError, FileNotFoundError):
             token = None
 
     return token
@@ -23,12 +23,12 @@ ACTOR_ID = "compass/crawler-google-places"
 
 
 def get_apify_client():
-    """Initialize the Apify client."""
+    api_token = get_api_token()
 
-    if not APIFY_API_TOKEN:
+    if not api_token:
         raise ValueError("Apify API token is missing.")
 
-    return ApifyClient(APIFY_API_TOKEN)
+    return ApifyClient(api_token)
 
 
 def search_businesses(
